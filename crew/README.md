@@ -171,6 +171,64 @@ with their stated traces hidden, the true parent was among the first three for 9
 4). A requirement whose parent is written nowhere still gets candidates, all wrong; a derived requirement
 ("shall not allocate memory dynamically") traces by a design decision that wording cannot find.
 
+## Suggested test links: tests suggest, confirm, reject, decisions
+
+An STD states what a test case verifies on its `Verifies:` line. When the line is missing, or cites an id no SRS
+or SSDD defines, the test verifies nothing in the graph. `tests suggest` lists two things, ranked the same way as
+traces (local embedding model, the test's title and pass criteria against the requirement's text):
+
+- test cases linked to no requirement, with their likeliest requirements;
+- untested requirements that a test case, already linked to something else, seems to check too.
+
+Two kinds of evidence are exact and rank first: the test cites the requirement's `Original id:` (kept by
+`restructure`), or the requirement's id without its level marker (`SRS-BRK-030` for `SW-SRS-BRK-030`). A test is
+matched only with requirements of what its STD is attached to, what that is part of, and what is part of it.
+Requirements verified only by analysis or inspection (`Verification: A` or `I`) need no test case.
+
+```bash
+python -m crew.main tests suggest [--k 3] [--only STD-BRK-001]
+python -m crew.main tests confirm TC-BRK-021 SW-SRS-BRK-031 [--note "..."]    # the test case first
+python -m crew.main tests reject  TC-BRK-021 SW-SRS-BRK-031 [--note "..."]
+python -m crew.main tests decisions                                           # traces and test links
+```
+
+Decisions go in the same `decisions.yaml`, marked `link: verifies`. A confirmed one is a `VERIFIES` link marked
+`origin: se_decision`, kept through every `graph reload`, and the requirement stops showing as untested in the
+health report. On the synthetic STD with its `Verifies:` lines hidden, the right requirement was first for all 4
+tests (scores 0.66-0.82). Requirements no test verifies scored at most 0.61 against the same tests, which is why an
+untested requirement is offered a test only at 0.6 or more. Four tests are a small sample.
+
+## Post-ingest analysis: analyze
+
+After a document is ingested, `analyze` reports which links can be suggested and what is still unwritten. Every
+approved ingest runs it for its document and writes `analysis/analysis.md` into the run folder. On its own:
+
+```bash
+python -m crew.main analyze                  # the whole graph
+python -m crew.main analyze SRS-BRK-001      # what involves one document
+```
+
+It writes `work/analysis/<time>[_<document>]/analysis.md` (and `analysis.json`) with four sections:
+
+1. **Suggested test links**: as `tests suggest`.
+2. **Suggested traces**: as `traces suggest`, with a note on each requirement whose parent is probably not written.
+3. **Gaps to write**: what no link can fix, because the other end does not exist yet:
+   - requirements whose parent is probably not written (nothing a level above is allocated to their subsystem
+     or anything it is part of: on the synthetic documents, the dashboard, whose system has no SSDD);
+   - system requirements no software requirement sits under, where software is part of what they are
+     allocated to (on the synthetic documents, `SYS-SSDD-SUSP-043`, the brake ECU's power-up self-test: no
+     requirement in `SRS-BRK-001` covers it);
+   - requirements that need a test and have none, not even a likely one;
+   - test cases citing requirements that do not exist.
+4. **Drafted briefs**: for each software subsystem (`os_class`) with no SRS, a Pipeline B brief in `briefs/` with
+   the document id, its sources and the system requirements it must cover filled in. The safety assessment is
+   left empty for the SE and the system safety engineer, and the brief is marked `status: draft`: `author`
+   refuses it until the SE completes the assessment and removes that line.
+
+It changes nothing. Links are decided with `tests` and `traces`; a gap is closed by writing the requirement or test,
+in a new revision of the document (Pipeline A) or, for a missing SRS, from the brief (Pipeline B). No chat model is
+used: nothing leaves the machine.
+
 ## The vehicle baseline: show, check, standard, add, set, remove, undo
 
 `crew/baseline_admin.py` adds to `data/baseline/vehicle_decomposition.yaml` from simple inputs: a name, and

@@ -403,8 +403,8 @@ def read_test_cases(text: str, artifact_id: str) -> Extracted:
             refs = _ID.findall(cur["fields"].get("verifies", ""))
             out.vertices.append(Vertex("TestCase", {
                 "id": cur["id"], "name": cur["title"], "method": cur["fields"].get("method", "").rstrip("."),
-                "verifies": refs, "pass_criteria": cur["fields"].get("pass criteria", ""),
-                "source_artifact": artifact_id}))
+                "verifies": refs, "verifies_as_written": cur["fields"].get("verifies", "").strip(),
+                "pass_criteria": cur["fields"].get("pass criteria", ""), "source_artifact": artifact_id}))
             out.edges.append(Edge(cur["id"], artifact_id, "SPECIFIED_IN"))
             out.edges += [Edge(cur["id"], r, "VERIFIES") for r in refs]
 
@@ -499,7 +499,9 @@ def load_traceability(graph: GraphStore, baseline: Baseline, documents_dir: Path
             "traces_confirmed_by_se": sum(e.type == "TRACES_TO" and e.props.get("origin") == "se_decision" for e in edges),
             "sourced": sum(e.type == "SOURCED_FROM" for e in edges), "sources_not_in_graph": not_in_graph,
             "test_cases": sum(v.label == "TestCase" for v in ex.vertices),
-            "verifies": sum(e.type == "VERIFIES" for e in edges), "unresolved": unresolved}
+            "verifies": sum(e.type == "VERIFIES" for e in edges),
+            "verifies_confirmed_by_se": sum(e.type == "VERIFIES" and e.props.get("origin") == "se_decision" for e in edges),
+            "unresolved": unresolved}
 
 
 # ── Requirements and the documents they were derived from ────────────────────

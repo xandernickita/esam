@@ -97,6 +97,14 @@ def check_brief(brief: dict, lib: Library, onto: Ontology, s: Settings = default
              "attached_to": doc.get("subsystem"), "file": f"{doc.get('id')}.md"}
     oc = ontology_check(onto, s.baseline_yaml, entry)
     findings = [_f(x["level"], "ontology", x["where"], x["message"]) for x in oc["findings"]]
+    if str(brief.get("status", "")).strip().lower() == "draft":
+        findings.append(_f("error", "brief", doc.get("id") or "?",
+                           "the brief is a draft (status: draft), drafted by ESAM's analysis: the SE completes the safety "
+                           "assessment with the system safety engineer, then removes `status: draft`"))
+    if "safety_assessment" in brief and not ((brief.get("safety_assessment") or {}).get("functions")):
+        findings.append(_f("warning", "safety assessment", doc.get("id") or "?",
+                           "no safety-significant functions listed: confirm with the system safety engineer that this "
+                           "software has none"))
     sevs = lib.catalogue["tables"]["MIL-STD-882E Table I"]["severity_categories"]
     ssfs = []
     for fn in (brief.get("safety_assessment") or {}).get("functions") or []:
