@@ -287,6 +287,20 @@ footer { color: var(--ink-2); font-size: 12px; }
 .hrow li.crit::before { content: "⚠ "; color: var(--crit); }
 .hrow li .w { font-family: var(--f-mono); font-size: 12px; color: var(--ink-2); margin-right: 6px; }
 .blockbar { border: 1px solid var(--crit); background: var(--crit-bg); border-radius: 6px; padding: 8px 12px; margin-bottom: 8px; font-weight: 600; }
+/* Needs attention: one row per kind of thing to act on, most urgent first */
+.att { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.att li { display: grid; grid-template-columns: 4.5em 1fr auto; gap: 4px 14px; align-items: start; padding: 8px 12px;
+  border: 1px solid var(--rule); border-left: 4px solid var(--accent); border-radius: 6px; }
+.att li.lv-blocks { border-left-color: var(--crit); background: var(--crit-bg); }
+.att li.lv-decide { border-left-color: var(--signal); }
+.att .n { font-family: var(--f-display); font-size: 22px; line-height: 1.1; text-align: right; }
+.att li.lv-blocks .n { color: var(--crit); }
+.att .t { font-weight: 600; }
+.att .d { color: var(--ink-2); font-size: 13.5px; }
+.att .ex { font-family: var(--f-mono); font-size: 12.5px; color: var(--ink-2); margin-top: 2px; overflow-wrap: anywhere; }
+.att .stale { color: var(--signal); }
+.att-clear { color: var(--ok); font-weight: 600; margin: 0; }
+.landed { outline: 2px solid var(--accent); outline-offset: 4px; transition: outline-color 1.2s; }
 .rollup { margin: 2px 0 12px 36px; display: grid; gap: 4px; font-size: 13px; }
 .rollup div { display: grid; grid-template-columns: minmax(0, 1fr) 130px 70px; gap: 10px; align-items: center; }
 .rollup .nm2 { overflow-wrap: anywhere; }
@@ -391,6 +405,11 @@ pre.task-output { margin: 0; max-height: 320px; overflow: auto; background: #0f1
     <div id="error" class="banner" hidden></div>
 
     <section id="dashboard" role="tabpanel" aria-labelledby="tab-dashboard">
+      <div class="panel" id="attention-panel">
+        <h2>Needs attention</h2>
+        <p class="sub">What someone has to act on, most urgent first. Show takes you to it. The rest of this page is the state of things.</p>
+        <div id="attention" aria-live="polite"></div>
+      </div>
       <div class="summary" id="summary"></div>
       <div class="panel" id="health-panel">
         <h2>Health report</h2>
@@ -398,7 +417,7 @@ pre.task-output { margin: 0; max-height: 320px; overflow: auto; background: #0f1
           only an integrity problem blocks approval. ⚠ marks findings on safety-critical items.</p>
         <div id="health"></div>
       </div>
-      <div class="panel">
+      <div class="panel" id="coverage-panel">
         <h2>Document coverage</h2>
         <p class="sub">The documents each subsystem must have under the ontology's rules (listed below the table), and whether it has them.
           A missing document on a safety-critical subsystem is shown in red.</p>
@@ -411,7 +430,7 @@ pre.task-output { margin: 0; max-height: 320px; overflow: auto; background: #0f1
         <p class="tcap" id="syslevel-cap">The system-level documents in the baseline</p>
         <div class="scroll"><table id="syslevel"></table></div>
       </div>
-      <div class="panel">
+      <div class="panel" id="interfaces-panel">
         <h2>Interfaces</h2>
         <p class="sub">Messages that cross between subsystems. <em>Candidate</em> links are proposed but not yet confirmed by an SE.</p>
         <div class="scroll"><table id="interfaces"></table></div>
@@ -820,6 +839,7 @@ function renderDashboard() {
     h("ol", {}, rules.map((r) => h("li", {}, ruleScope(r), h("b", {}, (r.when || []).map((c) => c.replace(/_/g, " ")).join(" + ")),
       " → ", h("b", {}, r.require.map((t) => t.toUpperCase()).join(", ")), r.why ? ` · ${r.why}` : "")))] : []));
 
+  renderAttention(data.attention);
   renderSystemLevel();
   renderTrace();
   renderHealth();
@@ -901,6 +921,41 @@ function renderSystemLevel() {
 }
 
 // ── Dashboard: health report ─────────────────────────────────────────────────
+// ── Dashboard: needs attention. The server decides the rows (cockpit/attention.py); this draws them ──
+function renderAttention(rows) {
+  const box = $("#attention");
+  if (!rows) { box.replaceChildren(h("p.note", {}, "Not available in this snapshot.")); return; }
+  if (!rows.length) { box.replaceChildren(h("p.att-clear", {}, "Nothing needs attention.")); return; }
+  const more = (r) => r.count > r.items.length ? ` … and ${num(r.count - r.items.length)} more` : "";
+  box.replaceChildren(h("ul.att", {}, rows.map((r) => h("li.lv-" + r.level, { "data-key": r.key },
+    h("span.n", {}, num(r.count)),
+    h("div", {}, h("div.t", {}, r.title), h("div.d" + (r.stale ? ".stale" : ""), {}, ...r.detail.split("`").map((x, i) => (i % 2 ? h("code", {}, x) : x))),
+      r.items.length ? h("div.ex", {}, r.items.join(" · "), more(r)) : null),
+    r.go.tab === "file"
+      ? h("button.btn.small", { type: "button", title: "Copy the report's path", on: { click: (ev) => copyText(r.go.target, ev.target) } }, "Copy path")
+      : h("button.btn.small", { type: "button", on: { click: () => goToPanel(r.go.tab, r.go.target) } }, "Show")))));
+}
+function goToPanel(tab, target) {
+  if (tab === "tasks") $("#tab-tasks").click(); else showTab(tab);
+  const el = document.getElementById(target);
+  if (!el) return;
+  const panel = el.closest(".panel") || el;
+  if (el.tagName === "DETAILS") el.open = true;
+  panel.querySelectorAll("details.hrow").forEach((d) => { if (d.querySelector(".hstat.blocks")) d.open = true; });
+  panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  panel.classList.add("landed");
+  setTimeout(() => panel.classList.remove("landed"), 1600);
+}
+async function copyText(text, btn) {
+  try { await navigator.clipboard.writeText(text); btn.textContent = "Copied"; }
+  catch { btn.textContent = text; }                        // no clipboard (plain http on another host): show it
+  setTimeout(() => { btn.textContent = "Copy path"; }, 2000);
+}
+async function refreshAttention() {
+  if (SNAPSHOT) return;
+  try { const r = await fetch("api/attention"); if (r.ok) { M.data.attention = await r.json(); renderAttention(M.data.attention); } } catch { /* the pill reports it */ }
+}
+
 function renderHealth() {
   const rep = M.data.health, box = $("#health");
   if (!rep) { box.replaceChildren(h("p.note", {}, "Not available in this snapshot.")); return; }
@@ -2117,7 +2172,7 @@ async function watch() {
         await loadLive(true);
       } else {
         if (!due) seen = v;
-        if (workChanged) refreshTasks();
+        if (workChanged) { refreshTasks(); refreshAttention(); }
       }
     } catch {
       if (!lost) { lost = true; const pill = $("#source-pill"); pill.className = "pill snap"; pill.textContent = "Not connected · showing what was loaded last · trying again"; }

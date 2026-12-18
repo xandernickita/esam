@@ -57,12 +57,20 @@ def write_report(snapshot: dict, embed, s: Settings, folder: Path, document: str
     return result
 
 
+def counts(result: dict) -> dict:
+    """{"links": suggestions to decide, "gaps": gaps to write, "briefs": draft briefs} (also the Cockpit's)."""
+    t, g = result["tests"], result["gaps"]
+    return {"links": len(t["unlinked_tests"]) + len(t["untested"]) + len(result["traces"]),
+            "gaps": (sum(len(x["requirements"]) for x in g["parent_not_written"]) + len(g["nothing_below"]) + len(g["no_test"])
+                     + len(g["tests_citing_unknown"]) + len(g["no_srs"])),
+            "briefs": len(result["briefs"])}
+
+
 def summary(result: dict) -> str:
     """Two or three lines for the terminal."""
-    t, g = result["tests"], result["gaps"]
-    links = len(t["unlinked_tests"]) + len(t["untested"]) + len(result["traces"])
-    gaps = (sum(len(x["requirements"]) for x in g["parent_not_written"]) + len(g["nothing_below"]) + len(g["no_test"])
-            + len(g["tests_citing_unknown"]) + len(g["no_srs"]))
+    t = result["tests"]
+    c = counts(result)
+    links, gaps = c["links"], c["gaps"]
     return (f"Analysis: {len(t['unlinked_tests'])} test case(s) linked to nothing, {len(t['untested'])} untested requirement(s) "
             f"a test seems to check, {len(result['traces'])} requirement(s) with no parent; {gaps} gap(s) to write"
             + (f", {len(result['briefs'])} draft brief(s)" if result["briefs"] else "") + "."

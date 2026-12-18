@@ -10,7 +10,8 @@ graph and vector stores) rather than its own SQL, and is grown one tab at a time
 | **Graph** | The baseline three ways: **Tree** (collapsible outline), **Tree + interfaces** (left-to-right tree with the J1939 links drawn as arcs across it), **Network** (force-directed, draggable). Click any node for where it sits, its properties, what it contains, its interfaces and its document gaps. | ✅ |
 | **Requirements** (Dashboard) | Five headline numbers, then the **flow-down table**: each SSDD, each system requirement it states, and beside it the software requirements (from the SRSs) that trace to it, with their subsystem and whether a test case verifies them. A system requirement with nothing tracing to it is marked, and software requirements that trace to nothing are boxed underneath, by SRS, with the likely reason ("Vehicle Electronics has no SSDD that states system requirements"). Below: per system, variant or subsystem how many requirements a test case verifies, and the untested list | ✅ |
 | **Ontology** | The SE vocabulary file: its path (with a copy button), version, owner, whether the baseline passes it, and its document types, rules, classes, links, allowed values and placement. Warns when the file has changed since the Cockpit loaded it | ✅ |
-| **Health report** (Dashboard, top) | The six checks in SE manual §5.2: required documents (rules), interfaces, awaiting review, traceability, integrity (blocks approval), roll-up up the tree | ✅ |
+| **Needs attention** (Dashboard, top) | What someone has to act on, most urgent first, each with a count, a few ids and a **Show** button that goes to it: the integrity check failing (blocks approval); runs waiting for a decision; tasks that failed; suggested traces to decide; required documents missing on safety-critical items; candidate interfaces; and, from the latest whole-baseline `esam analyze`, the gaps to write and the draft briefs (marked out of date when the baseline's requirement or test counts have changed since). A row with nothing in it is left out. The rows are decided by the server (`cockpit/attention.py`) | ✅ |
+| **Health report** (Dashboard) | The six checks in SE manual §5.2: required documents (rules), interfaces, awaiting review, traceability, integrity (blocks approval), roll-up up the tree | ✅ |
 | Query | Natural-language questions via the lesson 05 hybrid | planned |
 | Baseline | Diff Matrix, Approve and Lock | planned |
 
@@ -127,7 +128,8 @@ or network, and it does not update: re-export after each ingest.
 | `GET /api/health-report` | The six-check health report (also `python -m esamkit.health`) |
 | `GET /api/ontology` | The ontology as loaded, its file path, and the baseline checked against it |
 | `GET /api/health` | `{"status": "ok", "vertices": n, "edges": m}`, or 503 if the database is unreachable |
-| `GET /api/cockpit?types=icd,sdd,srs,std` | Everything the page draws: the whole graph by entity id, which subsystems lack each document type, and the latest run of each check (`esam_runs` table) |
+| `GET /api/cockpit?types=icd,sdd,srs,std` | Everything the page draws: the whole graph by entity id, which subsystems lack each document type, and the latest run of each check (`esam_runs` table), and the Needs attention rows. Sent compressed; the baseline's part is built once per change |
+| `GET /api/attention` | The Needs attention rows alone (the page asks when a task or run changed and the baseline did not) |
 
 ## Air-gap notes
 

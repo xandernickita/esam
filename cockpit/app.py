@@ -28,6 +28,8 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 
 import yaml
 
+from crew import analysis_admin
+from cockpit import attention
 from esamkit import runlog
 from esamkit import runs as crew_runs
 from esamkit.config import PROJECT_ROOT, settings
@@ -152,7 +154,7 @@ def collect(graph: GraphStore, doc_types: list[str], runs: list[dict] | None = N
     Tasks tab's part, which changes while a task runs (see the cache in front of /api/cockpit)."""
     onto = current_ontology()
     snapshot = graph.snapshot()
-    return {
+    out = {
         "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "graph": snapshot,
         "doc_types": doc_types,
@@ -165,8 +167,11 @@ def collect(graph: GraphStore, doc_types: list[str], runs: list[dict] | None = N
         "ontology": ontology_payload(),
         "health": health_of(graph, dsn or settings.pg_dsn),
         "runs": runs or [],
-        **({"tasks": tasks_payload(dsn or settings.pg_dsn)} if tasks else {}),
     }
+    if tasks:                               # the whole payload: the Tasks tab's part, and what needs attention
+        out["tasks"] = tasks_payload(dsn or settings.pg_dsn)
+        out["attention"] = attention.rows_for(out, out["tasks"], analysis_admin.ANALYSIS)
+    return out
 
 
 def tasks_payload(dsn: str, trace_document: str = "", trace_min_score: float = 0.0, trace_limit: int = 8) -> dict:
@@ -251,7 +256,7 @@ def version(graph: GraphStore = Depends(get_graph), runs_dsn: str = Depends(get_
 # change: one build serves them all. The key is /api/version's `data` fingerprint (the graph, the baseline, the
 # ontology, the documents, the chunks) and the request. The runs and the Tasks tab's part are built every time:
 # they are quick, and a running task changes them without changing any fingerprint.
-_PAYLOAD: dict = {"key": None, "data": None}
+_PAYLOAD: dict = {"key": None, "data": None, "attention": None}
 _PAYLOAD_LOCK = threading.Lock()
 
 
@@ -260,18 +265,38 @@ def payload_key(graph: GraphStore, runs_dsn: str, doc_types: list[str]) -> tuple
     return (id(graph), runs_dsn, tuple(doc_types), version_of(graph, runs_dsn)["data"])
 
 
+def _baseline_part(graph: GraphStore, runs_dsn: str, doc_types: list[str]) -> tuple[dict, dict]:
+    """The payload's baseline part and its attention rows, built once per change (see _PAYLOAD)."""
+    key = payload_key(graph, runs_dsn, doc_types)
+    with _PAYLOAD_LOCK:                     # two pages asking at once after a change: one build
+        if _PAYLOAD["key"] != key:
+            _PAYLOAD["key"] = None
+            data = collect(graph, doc_types, [], runs_dsn, tasks=False)
+            _PAYLOAD.update(data=data, attention=attention.from_data(data), key=key)
+        return _PAYLOAD["data"], _PAYLOAD["attention"]
+
+
+def _attention(base: dict, tasks: dict) -> list[dict]:
+    rows = attention.from_work(tasks, attention.latest_analysis(analysis_admin.ANALYSIS), base["counts"])
+    return attention.ordered(base["rows"] + rows)
+
+
 @app.get("/api/cockpit")
 def cockpit(types: str = Query("", description="comma-separated document types; default: every type a rule can require"),
             graph: GraphStore = Depends(get_graph), runs_dsn: str = Depends(get_runs_dsn)) -> dict:
     current_ontology()
     doc_types = [t.strip().lower() for t in types.split(",") if t.strip()] or list(DOC_TYPES)
-    key = payload_key(graph, runs_dsn, doc_types)
-    with _PAYLOAD_LOCK:                     # two pages asking at once after a change: one build
-        if _PAYLOAD["key"] != key:
-            _PAYLOAD.update(key=None, data=collect(graph, doc_types, [], runs_dsn, tasks=False))
-            _PAYLOAD["key"] = key
-        data = _PAYLOAD["data"]
-    return {**data, "runs": last_runs(runs_dsn), "tasks": tasks_payload(runs_dsn)}
+    data, base = _baseline_part(graph, runs_dsn, doc_types)
+    tasks = tasks_payload(runs_dsn)
+    return {**data, "runs": last_runs(runs_dsn), "tasks": tasks, "attention": _attention(base, tasks)}
+
+
+@app.get("/api/attention")
+def attention_api(graph: GraphStore = Depends(get_graph), runs_dsn: str = Depends(get_runs_dsn)) -> list[dict]:
+    """The Needs attention rows alone: the page asks when a task or run changed but the baseline did not."""
+    current_ontology()
+    _, base = _baseline_part(graph, runs_dsn, list(DOC_TYPES))
+    return _attention(base, tasks_payload(runs_dsn))
 
 
 # ── Tasks tab ────────────────────────────────────────────────────────────────
